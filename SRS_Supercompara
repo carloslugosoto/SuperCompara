@@ -1,0 +1,116 @@
+Proyecto: SuperCompara (MVP)
+1. Resumen del Proyecto y Propósito (Product Vision)
+Propósito: Proveer una herramienta de consulta ultrarrápida que permita a los consumidores en Venezuela mitigar el impacto de la inflación y volatilidad de precios, descubriendo el supermercado local en el que su cesta de la compra es más económica.
+
+Público Objetivo: Consumidores y compradores del hogar en Venezuela, comenzando con una prueba piloto en la ciudad de Caracas.
+
+Identidad Visual y de Uso: Minimalista, enfocada en la velocidad de carga (para adaptarse a conexiones móviles inestables), interfaz intuitiva y vibrante. Diseñada bajo una filosofía "Mobile-First" y distribuida como Aplicación Web Progresiva (PWA).
+
+2. Stack Tecnológico
+Infraestructura y Base de Datos:
+
+Base de Datos: PostgreSQL (alojada en Supabase).
+Justificación: Ideal para consultas relacionales complejas y sumatorias de precios entre listas de supermercados. Supabase provee capa gratuita generosa y autenticación out-of-the-box.
+Backend (API): FastAPI (Python) o Django Ninja.
+Justificación: Alta velocidad de desarrollo y ejecución, código moderno y excelente integración con librerías nativas de Python.
+Extracción de Datos (Scraping) & Servicios:
+
+Web Scrapers Core: Python (BeautifulSoup 4, Selenium, o Scrapy).
+Justificación: El ecosistema de Python es el estándar de la industria para el web scraping, permitiendo rutinas diarias asíncronas para extraer catálogos automatizadamente en la madrugada.
+Tasa de Cambio: Integración con API pública / Scraper puntual de la página gubernamental oficial (BCV).
+Frontend (Capa de Presentación):
+
+Framework PWA: Next.js (exportado estático) o React vía Vite.
+Justificación: Permite habilitar "Instalar aplicación" (PWA) de inmediato en móviles Android/iOS sin permisos de tiendas, brindando experiencia de app nativa.
+Estilos: TailwindCSS.
+Justificación: Permite armar muy rápido una interfaz moderna y vibrante, cargando únicamente el CSS que estemos usando (archivos muy ligeros ideales para Venezuela).
+3. Requisitos Funcionales
+Módulo Tracker (Scraping - Backend):
+
+RF-B1 (Extracción Programada): El sistema extraerá de forma desatendida un catálogo base (Top 200 productos) de los portales web de los supermercados seleccionados diariamente a las 3:00 AM (AST).
+RF-B2 (Sincronización BCV): El sistema actualizará diariamente la tasa de cambio vigente del Banco Central de Venezuela.
+RF-B3 (Normalización de Entidades): El sistema poseerá un diccionario o algoritmo básico para relacionar un producto genérico o específico ante variaciones comerciales (Ej. mapear "Harina Precocida Pan de 1kg" y "Harina Maiz Blanca P.A.N. 1000g" en un único product_id).
+Aplicación Cliente (Frontend):
+
+RF-F1 (Motor de Búsqueda y Escáner): Barra de búsqueda de carga rápida con autocompletado para encontrar productos de la cesta básica. Integración de escáner de código de barras mediante la cámara del móvil para añadir productos físicos rápidamente a la lista.
+RF-F2 (Gestor de Listas de Compra Estilo "SoftList"):
+El núcleo de la app. El usuario crea y nombra múltiples listas (Ej. "Mercado Quincenal").
+Añade productos indicando cantidades requeridas.
+La lista se guarda en la sesión o cuenta del usuario para uso recurrente.
+RF-F3 (El Simulador Comparador):
+Una vez creada la lista en RF-F2, con un solo botón ("¿Dónde compro?"), el sistema cruza la data total contra los supermercados locales.
+Muestra un ranking de opciones (Ej. "En Plaza's tu lista cuesta $45, en Gama $52").
+Desglosa visualmente el ahorro potencial y permite ver el precio individual de cada ítem por supermercado.
+RF-F4 (Modo "Compra en Tienda" - Crowdsourcing Pasivo):
+Cuando el usuario decide ir al supermercado ganador, abre su lista en modo "check-list".
+A medida que mete productos al carrito físico, los tacha en la app instántaneamente recalculando el subtotal real (Calculadora en mano).
+La Magia: Si el usuario nota que el precio en el anaquel es distinto al que la app sugería, edita el precio en su lista para cuadrar su presupuesto personal. Esto dispara en segundo plano una actualización (reporte de comunidad) a nuestra base de datos general, beneficiando a todos.
+RF-F5 (Display Multimoneda Dinámico): Switch global adherido a toda la UI que convierte todos los totales y unitarios de VES a USD instantáneamente usando la tasa BCV del día.
+RF-F6 (Crowdsourcing de Catálogo Libre):
+Si el usuario busca un producto específico y este no existe en el catálogo base extraído por los web scrapers, el buscador le brindará la opción "Crear Nuevo Producto".
+El usuario podrá ingresar nombre, marca y categoría de forma rápida.
+El producto se guardará inmediatamente en la base de datos global (como un producto aportado por la comunidad).
+A partir de ese momento, el producto estará disponible en el catálogo de todos los usuarios de la app, y en su próxima visita al supermercado, cualquier comprador podrá empezar a reportarle precios utilizando el Modo Tienda (RF-F4).
+4. Requisitos No Funcionales
+RNF-1 (Rendimiento): El TTI (Time to Interactive) de la app no debe superar los 3 segundos en redes 3G, gracias un Service Worker activo.
+RNF-2 (Disponibilidad y Tolerancia a Fallos): Si el servidor scraper falla al leer un supermercado un día específico, la API retornará el precio en caché de la lectura exitosa más reciente, añadiendo una advertencia de caducidad de data ("Actualizado hace 48 horas").
+RNF-3 (Seguridad API): Solo las aplicaciones identificadas como SuperCompara PWA podrán consultar libremente las rutas de solo lectura de la API. Las rutas PUT/POST (como el reporte de comunidad) requerirán validación estricta de token JWT emitido por Supabase Auth.
+RNF-4 (Escalabilidad de Diseño): La base de datos debe contemplar esquemas (ej. el campo de la zona geográfica) orientada a la adición continua de nuevas ciudades piloto en el interior del país a futuro.
+5. Arquitectura Inicial de la Base de Datos (PostgreSQL)
+Tablas Centrales del MVP:
+
+Products (Entidad normalizada maestra del catálogo)
+
+id (UUID, PK)
+name (VARCHAR - Ej: "Harina de Maíz Precocida")
+brand (VARCHAR - Ej: "P.A.N.")
+barcode (VARCHAR, Modificador Único)
+category (VARCHAR)
+Supermarkets (Cadenas comerciales dadas de alta)
+
+id (UUID, PK)
+name (VARCHAR)
+image_url (VARCHAR)
+zone (VARCHAR - Inicialmente "Caracas")
+Prices (Tabla Pivote Transaccional - Centro neurálgico del simulador)
+
+id (UUID, PK)
+product_id (UUID, FK a Products)
+supermarket_id (UUID, FK a Supermarkets)
+price_amount (DECIMAL/NUMERIC)
+currency (VARCHAR - "USD" o "VES")
+last_scraped_at (TIMESTAMP)
+is_available (BOOLEAN)
+Community_Reports (Motor backend del crowdsourcing)
+
+id (UUID, PK)
+user_id (UUID, FK a tabla oculta Supabase Auth)
+price_reference_id (UUID, FK a Prices)
+suggested_price (DECIMAL/NUMERIC)
+stock_status (VARCHAR - "In Stock", "Out of Stock")
+created_at (TIMESTAMP)
+System_Settings (Configuración volátil del sistema)
+
+id (UUID, PK)
+bcv_usd_rate (DECIMAL/NUMERIC)
+bcv_updated_at (TIMESTAMP)
+6. Especificaciones de Diseño UI/UX (Inspiración SoftList)
+Para garantizar una retención alta, la interfaz tomará la funcionalidad comprobada de SoftList pero aplicada con un diseño web moderno (Neumorfismo ligero, colores vibrantes, esquinas muy redondeadas).
+
+Pantalla 1: Home (Mis Listas)
+
+Cabecera: Barra superior limpia con el título "Mis Compras".
+Cuerpo: Tarjetas (Cards) grandes y legibles para cada lista guardada (Ej. "Mercado Quincenal"), mostrando fecha de creación y cantidad de ítems.
+Acción (FAB): Botón flotante enorme en la esquina inferior derecha [ + ] para crear nueva lista rápidamente.
+Pantalla 2: Constructor de Lista (El Buscador Principal)
+
+Buscador (Top): Barra de búsqueda ancha fijada arriba. Al escribir, despliega resultados instantáneos con fotos en miniatura del producto. Incluye un botón rápido de "Escaneo de Código de Barras".
+El Listado (Cuerpo): Cada producto se muestra como una fila ancha (Card horizontal).
+Izquierda: Checkbox [ ] redondo grande.
+Centro: Nombre resumido del producto y control numérico de cantidad [- 2 +].
+Derecha: Precio unitario actual en un recuadro tocable (para activar corrección manual).
+Llamado a la Acción (Footer): Botón ancho y vibrante con degradado (fijado abajo) que diga "¿Dónde Compro?" para disparar el motor simulador.
+Pantalla 3: Resumen y "Modo Tienda"
+
+Vista Dividida: Pestaña superior para alternar entre ítems "Pendientes" (por meter al carrito físico) y "En Carrito" (tachados).
+Subtotal Dinámico (Totalizador inferior fijado): Una barra footer que muestre Subtotal Real: $XX contrastado contra Sugerido por Súper X: $YY. Si el usuario toca el precio de un ítem para actualizarlo (feedback/crowdsourcing), la barra parpadea y actualiza el subtotal para que el comprador no se salga del presupuesto.

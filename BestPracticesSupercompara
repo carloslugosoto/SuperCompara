@@ -1,0 +1,82 @@
+# Manual de Buenas Prácticas: SuperCompara
+
+Este documento servirá como nuestra guía de estilo y desarrollo para asegurar que la aplicación "SuperCompara" sea robusta, escalable y ofrezca una experiencia premium, adaptada a la realidad tecnológica de Venezuela.
+
+---
+
+## 1. Experiencia de Usuario (UX) e Interfaz (UI)
+*Enfoque: Minimalismo, Velocidad y Retención.*
+
+### A. Diseño "Mobile-First" (Primero Móvil)
+*   **Contexto Real:** El 90% de nuestros usuarios consultará precios desde un teléfono inteligente, a menudo mientras están físicamente en un pasillo de supermercado.
+*   **Práctica:** Toda la interfaz debe diseñarse primero para pantallas pequeñas. Los botones deben ser grandes (Touch Targets mínimos de 48x48 píxeles) para facilitar el uso con una sola mano.
+
+### B. Carga Ultrarrápida (El factor crítico en Venezuela)
+*   **Contexto Real:** Las conexiones de datos (Digitel, Movistar, Movilnet) suelen ser lentas o inestables. Una app que tarde 5 segundos en cargar será abandonada.
+*   **Práctica:** 
+    *   No usar imágenes pesadas innecesarias. Si usamos logos de supermercados, deben estar comprimidos en formato WebP.
+    *   Implementar **"Skeleton Screens"** (pantallas de esqueleto grises parpadeantes) mientras los datos cargan, en lugar de una pantalla blanca en blanco. Esto da la sensación de que la app es más rápida.
+    *   La búsqueda debe arrojar resultados en texto plano de inmediato.
+
+### C. Claridad Financiera (Manejo Multimoneda)
+*   **Contexto Real:** El usuario necesita saber el precio real sin tener que abrir la calculadora de su teléfono.
+*   **Práctica:** 
+    *   Mostrar siempre ambos precios (USD y VES) juntos, o tener un "Switch" global (un botón que cambia toda la app de moneda) siempre visible y accesible en la parte superior.
+    *   Usar colores semánticos estandarizados: Verde fuerte para el "Súper más barato" de la cesta, Rojo sutil o Gris para las opciones más caras. 
+
+### D. Reducción de Fricción en Crowdsourcing
+*   **Práctica:** Reportar un precio en un supermercado debe tomar máximo 3 clics y 5 segundos. No pedir llenar formularios largos. Si el usuario escanea un código de barras o busca un producto existente, solo debe haber dos botones grandes: "Confirmar precio" o "Producto Agotado", y un teclado numérico opcional si el precio cambió.
+
+---
+
+## 2. Diseño de Base de Datos (PostgreSQL en Supabase)
+*Enfoque: Integridad, Velocidad de Consulta (Simulador) y Escalabilidad.*
+
+### A. Claves Primarias UUID
+*   **Práctica:** En lugar de usar números incrementales (1, 2, 3...) para identificar productos o usuarios, usaremos **UUIDs** (códigos alfanuméricos largos como `550e8400-e29b-41d4-a716-446655440000`). Esto previene que un competidor sepa cuántos productos o usuarios tenemos, y facilita la sincronización de datos si escalamos a múltiples servidores.
+
+### B. Normalización vs. Desnormalización Controlada
+*   **Práctica:** El catálogo de productos (`Products`) debe estar estrictamente separado de los precios (`Prices`). Sin embargo, para la tabla pivote de `Prices`, almacenaremos explícitamente la moneda (`currency`) para evitar *JOINs* (cruces de tablas) pesados si necesitamos filtrar rápidamente los precios en dólares.
+
+### C. Índices Estratégicos (Indexes)
+*   **Práctica:** El "Simulador de Cesta" hará búsquedas cruzadas masivas todo el tiempo (Ej. "Busca estos 20 product_ids en la tabla Prices"). Debemos crear *Índices de Base de Datos* obligatorios en:
+    *   `product_id` y `supermarket_id` en la tabla `Prices`.
+    *   `barcode` y `name` en la tabla `Products`.
+    Esto hace que las búsquedas sean milisegundos más rápidas.
+
+### D. Historial de Precios "Inmutable" (Soft Deletes)
+*   **Contexto Real:** La data histórica de cómo suben los precios en Venezuela es nuestro "Oro" comercial a futuro.
+*   **Práctica:** Nunca borrar una fila en la tabla de precios. Cuando un precio cambie, insertar un nuevo registro en `Prices` con un `created_at` o marcar el precio viejo con un `valid_until`. Esto nos permite dibujar gráficas de "Evolución de Precio de la Harina en 2026".
+
+---
+
+## 3. Programación Backend en Python (Django/FastAPI & Scraping)
+*Enfoque: Estabilidad, Resiliencia ante fallos y Código Limpio.*
+
+### A. Tipado Estático (Type Hinting)
+*   **Práctica:** Aunque Python es dinámico, obligatoriamente usaremos "Type Hints". Esto significa declarar qué entra y qué sale de cada función. 
+    *   *Malo:* `def calculate_total(prices):`
+    *   *Bueno:* `def calculate_total(prices: list[float]) -> float:`
+    Esto previene el 80% de los errores "silenciosos" antes de que el servidor se caiga. (FastAPI lo exige por defecto gracias a Pydantic).
+
+### B. Scrapers Resilientes (Manejo de Excepciones)
+*   **Contexto Real:** Las páginas web en Venezuela cambian, se caen o devuelven errores *TimeOut* todo el tiempo.
+*   **Práctica:** Todo scraper debe estar envuelto en bloques `try...except`. Si el bot no puede entrar a la página del "Supermercado X", el programa NO debe colapsar. Debe registrar el error silenciosamente (Logs), mantener en base de datos los precios del día anterior, y continuar extrayendo datos del "Supermercado Y".
+
+### C. El Principio de "Separación de Responsabilidades"
+*   **Práctica:** El programa debe dividirse en archivos estandarizados:
+    *   `scrapers/`: Solamente código que navega páginas web.
+    *   `services/`: Lógica de negocio pura (ej. la regla matemática del Simulador de Cesta o la conversión BCV).
+    *   `api/`: Rutas web (`/get-prices`, `/report-price`) que solo reciben peticiones HTTP y llaman a `services/`.
+    *   `models/`: Estructura de la base de datos.
+    No mezclar código que navega una web dentro del mismo archivo que guarda en la base de datos.
+
+### D. Asincronismo Obligatorio (Async/Await)
+*   **Práctica:** El web scraping es 95% "esperar a que la página cargue". En lugar de que el servidor se congele esperando, usaremos librerías asíncronas (`aiohttp`, `Playwright asíncrono` o la naturaleza de FastAPI). Esto permite que el mismo servidor barato descargue 10 páginas de supermercados al mismo tiempo en lugar de una por una.
+
+### E. Código Limpio y Documentación (Clean Code)
+*   **Contexto Real:** Este proyecto está diseñado para crecer. Un código sin comentarios o con nombres confusos será un dolor de cabeza para mantener o para agregar a otros programadores al equipo en el futuro.
+*   **Práctica (Reglas de Oro):**
+    *   **Nomenclatura Clara:** Las variables y funciones deben decir exactamente qué hacen (ej. `extract_prices_from_html()` es infinitamente mejor que `get_data()`).
+    *   **Docstrings Obligatorios:** Cada función o módulo mayor debe empezar con un bloque de comentario breve explicando *qué* hace, *qué* recibe y *qué* devuelve.
+    *   **Comentarios del "Por qué" (no del "Qué"):** El código limpio se explica por sí solo, pero la lógica de negocio compleja debe comentarse. Por ejemplo, si usamos un multiplicador extraño en el cálculo del BCV, el comentario no debe decir `# Multiplica por 1.05`, debe decir `# Se añade 5% por comisión estimada bancaria local`.
